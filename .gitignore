@@ -18,6 +18,7 @@
 *.mod
 *.ppm
 *.png
+!docs/images/*.png
 *.log
 *.sock
 *.pid

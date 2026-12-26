@@ -24,6 +24,16 @@
 | 调试能力 | 串口 root shell、monitor 截屏、QMP、GDB stub（`ZV1_GDB=1`） | 串口 root shell、monitor 截屏、QMP、GDB stub / 轻量 RSP（`a7c_rsp.py`） |
 | 已知未解限制 | ① 机身「初始化→确定」无反应；② 无 SD 卡建模；③ 无物理触屏建模；④ `udate` 靠机内助手设时 | ① 机身「初始化→确定」无反应；② 虚拟 SD 卡尚未被固件识别；③ 无物理触屏建模 |
 
+### 运行效果截图（QEMU 实机渲染）
+
+| ZV-1 原厂菜单（设置 1） | ZV-1 原厂菜单（设置 2） |
+| :---: | :---: |
+| ![ZV-1 设置1](docs/images/zv1-menu-settings.png) | ![ZV-1 设置2](docs/images/zv1-menu-page2.png) |
+
+| A7C 拍摄界面（Live View 测试图） | A7C 原厂菜单（播放 1） |
+| :---: | :---: |
+| ![A7C 拍摄界面](docs/images/a7c-shoot-screen.png) | ![A7C 播放1](docs/images/a7c-menu-playback.png) |
+
 ---
 
 ## 2. 仓库目录结构
