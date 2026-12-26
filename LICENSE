@@ -1,0 +1,10 @@
+GNU GENERAL PUBLIC LICENSE
+Version 2, June 1991
+
+Note: Board models, patches, and QEMU-derived source files in this repository
+are distributed under the GNU General Public License v2.0 (matching upstream
+QEMU). Standalone helper scripts and documentation may be reused under the
+terms noted in their respective file headers.
+
+See https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt for the full text of
+the GNU General Public License v2.0.
