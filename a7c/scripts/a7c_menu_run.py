@@ -204,8 +204,9 @@ class Run:
         self.out = Path(outdir).resolve()
         # AF_UNIX paths must stay under 108 bytes; run.sh also puts its
         # monitor socket under A7C_OUT, so expose the run directory through a
-        # short /tmp/opencode symlink and pass that path to run.sh
-        self.sockdir = Path('/tmp/opencode')
+        # short local symlink and pass that path to run.sh
+        self.sockdir = Path.home() / '.cache' / 'a7c-sockets'
+        self.sockdir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.link = self.sockdir / self.out.name
         try:
             self.link.unlink()
@@ -639,7 +640,7 @@ def run_snap(outdir, at_guest=70.0):
         r.ev('snap-deadline')
     if r.alive():
         r.marks['snap_guest'] = r.guest.t
-        snap = Path('/tmp/opencode') / (r.out.name + '_vm.bin')
+        snap = r.out / (r.out.name + '_vm.bin')
         try:
             r.qmp.cmd('migrate', uri=f'exec:cat > {snap}')
         except Exception as e:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ZV-1 viewer VM key daemon: consume /tmp/opencode/vmkey.queue lines
+"""ZV-1 viewer VM key daemon: consume vmkey.queue lines
 "zv1 <key>" and inject them into the guest through the serial console
 (the guest-side zv1_clock helper was uploaded at boot as /mnt/zclock).
 
@@ -10,8 +10,8 @@ import os, socket, sys, time
 W = os.path.dirname(os.path.abspath(__file__))
 os.chdir(W)
 N = sys.argv[1]
-QUEUE = sys.argv[2] if len(sys.argv) > 2 else "/home/opencode/openchamber/tools/lan-http/run/vmkey.queue"
-STOP = "/tmp/opencode/zv1_view.stop"
+QUEUE = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("VMKEY_QUEUE", "vmkey.queue")
+STOP = "zv1_view.stop"
 SOCK = f"./zv1-init-{N}-serial.sock"
 # key -> shell command run in the guest (zclock letters, or z2 hex codes)
 KEYMAP = {

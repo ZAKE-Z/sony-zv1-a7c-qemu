@@ -5,14 +5,13 @@ Recipe proven by the upstream menu scenario: MENU is held 1500 ms and then we
 poll until the menu really is on screen; every other key is held 300 ms (a
 longer hold makes the camera auto-repeat, one press then moves three pages).
 
-usage: python3 -B /tmp/opencode/a7c_menu_map.py <tag> <key,key,...> [--fresh]
+usage: python3 -B a7c_menu_map.py <tag> <key,key,...> [--fresh]
   keys: menu up down left right ok
   --fresh: discard the overlay first (default: keep it, so settings persist)
 """
 import os, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 from PIL import Image, ImageDraw
 
@@ -20,8 +19,8 @@ tag = sys.argv[1]
 keys = [k for k in sys.argv[2].split(',') if k]
 fresh = '--fresh' in sys.argv
 
-outdir = f'/tmp/opencode/bench/a7c_menu_{tag}'
-os.makedirs('/tmp/opencode/bench', exist_ok=True)
+outdir = f'bench/a7c_menu_{tag}'
+os.makedirs('bench', exist_ok=True)
 if fresh:
     os.system(f'rm -rf {outdir}')
 steps_dir = os.path.join(outdir, 'steps')

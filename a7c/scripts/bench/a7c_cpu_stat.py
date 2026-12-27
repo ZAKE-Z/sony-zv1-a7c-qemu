@@ -6,12 +6,11 @@ so a missed read is visible.  No QEMU changes.
 """
 import os, re, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 
-outdir = '/tmp/opencode/bench/a7c_stat'
-os.makedirs('/tmp/opencode/bench', exist_ok=True)
+outdir = 'bench/a7c_stat'
+os.makedirs('bench', exist_ok=True)
 os.system(f'rm -rf {outdir}')
 
 r = M.Run(outdir, env_extra={'A7C_APPEND': 'loglevel=4',

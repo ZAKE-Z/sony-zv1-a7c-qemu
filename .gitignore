@@ -18,7 +18,15 @@
 *.mod
 *.ppm
 *.png
-!docs/images/*.png
+*.jpg
+*.jpeg
+*.queue
+*.stop
+*.jsonl
+*.err
+*.dump
+*.key
+.env*
 *.log
 *.sock
 *.pid

@@ -6,16 +6,15 @@ the 「初始化」 confirm dialog.  This probes a setting that needs no periphe
 (设置1 → 音量设置) to tell "no setting can be written" from "only settings that
 need a device ACK fail".
 
-usage: python3 -B /tmp/opencode/a7c_setting_probe.py
+usage: python3 -B a7c_setting_probe.py
 """
 import os, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 from PIL import Image, ImageDraw
 
-outdir = '/tmp/opencode/bench/a7c_probe'
+outdir = 'bench/a7c_probe'
 steps_dir = os.path.join(outdir, 'steps')
 os.makedirs(steps_dir, exist_ok=True)
 

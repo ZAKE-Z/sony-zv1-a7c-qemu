@@ -5,16 +5,15 @@ Boots to the shooting screen, waits for the E:62 camera error, then presses
 MENU / playback / arrows and records what the screen shows.  If the camera still
 answers keys, the viewer does not need to restart the VM on every error.
 
-usage: python3 -B /tmp/opencode/a7c_err_test.py
+usage: python3 -B a7c_err_test.py
 """
 import json, os, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 
-outdir = '/tmp/opencode/bench/a7c_err'
-os.makedirs('/tmp/opencode/bench', exist_ok=True)
+outdir = 'bench/a7c_err'
+os.makedirs('bench', exist_ok=True)
 os.system(f'rm -rf {outdir}')
 
 r = M.Run(outdir, env_extra={'A7C_APPEND': 'loglevel=4',

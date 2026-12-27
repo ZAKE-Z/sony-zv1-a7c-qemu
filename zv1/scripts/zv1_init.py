@@ -19,11 +19,11 @@ Q = os.path.abspath(os.path.join(W, "../qemu-src"))
 FS = os.path.join(RES, "full-system")
 SYS = os.path.join(FS, "tools")
 ZQ = os.path.abspath(os.path.join(W, "../.."))
-QIMG = os.path.abspath(os.path.join(RES, "sources/emulators/emulators/qemu-a7c/qemu/build/qemu-img"))
+QIMG = os.environ.get("QEMU_IMG", "qemu-img")
 
 N = sys.argv[1] if len(sys.argv) > 1 else "130"
 keys_seq = sys.argv[2:]
-BOOTDIR = os.environ.get("ZV1_BOOTDIR", "/home/opencode/openchamber/开发_索尼相机/固件解包/真机转储/ZV1/boot")
+BOOTDIR = os.environ.get("ZV1_BOOTDIR", os.path.join(W, "boot"))
 KV = os.path.join(BOOTDIR, "vmlinux.bin")
 IV = os.path.join(BOOTDIR, "initrd.img")
 env = os.environ.copy()
@@ -34,11 +34,16 @@ env["TMPDIR"] = f"{ZQ}/work/tmp"
 KEYS = {"menu": "m", "up": "a", "left": "c", "down": "d", "right": "e", "ok": "f"}
 
 overlay = os.path.join(W, f"init-{N}.qcow2")
-base = os.path.join(W, "emmc-4g-boot.img")
+base = os.path.abspath(os.environ.get("ZV1_BASE", "emmc-4g-boot.img"))
 if not os.path.exists(overlay):
     subprocess.run([QIMG, "create", "-q", "-f", "qcow2", "-F", "raw", "-b", base, overlay], check=True, env=env)
     print("created overlay", overlay, flush=True)
 else:
+    if "ZV1_BASE" in os.environ:
+        info = json.loads(subprocess.check_output(
+            [QIMG, "info", "--output=json", overlay], env=env))
+        if os.path.realpath(info["full-backing-filename"]) != os.path.realpath(base):
+            raise SystemExit("ZV1_BASE differs from this overlay; choose a new run ID")
     print("reusing overlay", overlay, flush=True)
 
 serial_log = os.path.join(W, f"init-serial-{N}.log")

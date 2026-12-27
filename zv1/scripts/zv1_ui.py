@@ -13,7 +13,7 @@ DUR = float(sys.argv[2]) if len(sys.argv) > 2 else 55.0
 flag = sys.argv[3] if len(sys.argv) > 3 else "off"
 if flag not in ("on", "off"):
     raise SystemExit("Expected on or off")
-BOOTDIR = os.environ.get("ZV1_BOOTDIR", "/home/opencode/openchamber/开发_索尼相机/固件解包/真机转储/ZV1/boot")
+BOOTDIR = os.environ.get("ZV1_BOOTDIR", os.path.join(W, "boot"))
 KV = os.path.join(BOOTDIR, "vmlinux.bin")
 IV = os.path.join(BOOTDIR, "initrd.img")
 env = os.environ.copy()

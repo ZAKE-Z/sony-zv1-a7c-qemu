@@ -6,17 +6,16 @@ The live viewer VM has been running 2 h without a camera error since the
 overlay became persistent, so the state it accumulated is the interesting part.
 This never touches the live VM: the overlay is copied first.
 
-usage: python3 -B /tmp/opencode/a7c_livecopy.py
+usage: python3 -B a7c_livecopy.py
 """
 import os, shutil, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 from PIL import Image, ImageDraw
 
-LIVE = '/tmp/opencode/a7c_view/emmc.qcow2'
-outdir = '/tmp/opencode/bench/a7c_livecopy'
+LIVE = os.environ.get('A7C_LIVE_IMAGE', 'out/a7c_view/emmc.qcow2')
+outdir = 'bench/a7c_livecopy'
 os.system(f'rm -rf {outdir}')
 os.makedirs(outdir, exist_ok=True)
 shutil.copy(LIVE, os.path.join(outdir, 'emmc.qcow2'))

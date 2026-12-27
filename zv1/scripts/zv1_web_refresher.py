@@ -2,7 +2,7 @@
 """Refresh the ZV-1 viewer VM screen into the lan-http files dir (read-only view).
 
 usage: python3 -B zv1_web_refresher.py <run-number> <out.png>
-stops when /tmp/opencode/zv1_view.stop exists.
+stops when zv1_view.stop exists.
 env: ZV1_REFRESH=1.0   seconds between grabs (default 1.0)
 """
 import io, os, socket, sys, time
@@ -11,10 +11,10 @@ W = os.path.dirname(os.path.abspath(__file__))
 os.chdir(W)
 N = sys.argv[1]
 png_out = sys.argv[2]
-STOP = '/tmp/opencode/zv1_view.stop'
+STOP = 'zv1_view.stop'
 REFRESH = float(os.environ.get('ZV1_REFRESH', '1.0'))
 mon_path = f"./zv1-init-{N}-mon.sock"
-ppm = f"/tmp/opencode/zv1_web_{N}.ppm"
+ppm = f"{os.getcwd()}/zv1_web_{N}.ppm"
 
 def read_prompt(s):
     buf = b""
@@ -43,7 +43,7 @@ while not os.path.exists(STOP):
         while not os.path.exists(STOP):
             if os.path.exists(ppm):
                 os.unlink(ppm)
-            cmd(s, f"screendump {ppm} vph 0")
+            cmd(s, f'screendump "{ppm}" vph 0')
             if not os.path.exists(ppm):
                 time.sleep(REFRESH)
                 continue

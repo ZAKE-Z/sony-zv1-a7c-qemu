@@ -4,14 +4,13 @@
 For each config: boot with run.sh (A7C_FULL=1), wait for the shooting screen,
 then watch for the "camera error" screen.  Reports wall-clock times.
 
-usage: python3 -B /tmp/opencode/a7c_bench.py <tag> [key=value ...]
+usage: python3 -B a7c_bench.py <tag> [key=value ...]
        env pairs: A7C_APPEND=... A7C_DRIVE_OPTS=... A7C_ICOUNT=... A7C_SMP=...
        watch seconds:  BENCH_WATCH=150 (default)
 """
 import json, os, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 
 tag = sys.argv[1]
@@ -21,8 +20,8 @@ for kv in sys.argv[2:]:
     env_extra[k] = v
 watch = float(os.environ.get('BENCH_WATCH', '150'))
 
-outdir = f'/tmp/opencode/bench/a7c_{tag}'
-os.makedirs('/tmp/opencode/bench', exist_ok=True)
+outdir = f'bench/a7c_{tag}'
+os.makedirs('bench', exist_ok=True)
 os.system(f'rm -rf {outdir}')
 
 r = M.Run(outdir, env_extra=env_extra)
@@ -53,5 +52,5 @@ else:
     res['note'] = 'no shooting screen'
 res['rc'] = r.quit()
 print('BENCH ' + json.dumps(res, ensure_ascii=False), flush=True)
-with open('/tmp/opencode/bench/results.jsonl', 'a') as f:
+with open('bench/results.jsonl', 'a') as f:
     f.write(json.dumps(res, ensure_ascii=False) + '\n')

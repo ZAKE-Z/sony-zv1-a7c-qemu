@@ -5,12 +5,11 @@ Runs zv1_init.py (INIT_KEEP=1) with the given env knobs and reports the wall
 time to the guest shell, to SetContentTarget and to the stable menu, plus the
 menu pixel hash (must stay 2872e77fd0780612 for a regression-free run).
 
-usage: python3 -B /tmp/opencode/zv1_bench.py <tag> <N> [VAR=value ...]
+usage: python3 -B zv1_bench.py <tag> <N> [VAR=value ...]
 """
 import json, os, re, signal, subprocess, sys, time
 
-W = ('/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-     'engine-research/sources/zve10-qemu/work/zv1-boot')
+W = os.environ.get("ZV1_RUN_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 tag, N = sys.argv[1], sys.argv[2]
 env_extra = dict(a.split('=', 1) for a in sys.argv[3:])
 
@@ -22,7 +21,7 @@ for f in (f'init-{N}.qcow2', f'init-serial-{N}.log', f'init-qemu-{N}.err',
         os.unlink(p)
 
 env = dict(os.environ, INIT_KEEP='1', **env_extra)
-log = open(f'/tmp/opencode/zv1_bench_{tag}.log', 'wb')
+log = open(f'zv1_bench_{tag}.log', 'wb')
 t0 = time.time()
 p = subprocess.Popen([sys.executable, '-B', 'zv1_init.py', N], cwd=W, env=env,
                      stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
@@ -30,7 +29,7 @@ res = {'tag': tag, 'N': N, 'env': env_extra}
 marks = {}
 qemu_pid = None
 while time.time() - t0 < 400:
-    txt = open(f'/tmp/opencode/zv1_bench_{tag}.log', 'rb').read().decode('utf-8', 'replace')
+    txt = open(f'zv1_bench_{tag}.log', 'rb').read().decode('utf-8', 'replace')
     if qemu_pid is None:
         m = re.search(r'qemu pid (\d+)', txt)
         if m:
@@ -66,5 +65,5 @@ except subprocess.TimeoutExpired:
     p.kill()
 log.close()
 print('BENCH ' + json.dumps(res, ensure_ascii=False), flush=True)
-with open('/tmp/opencode/zv1_bench_results.jsonl', 'a') as f:
+with open('zv1_bench_results.jsonl', 'a') as f:
     f.write(json.dumps(res, ensure_ascii=False) + '\n')

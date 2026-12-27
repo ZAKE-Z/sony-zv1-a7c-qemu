@@ -4,8 +4,8 @@
 # or when the stop file appears.
 cd "$(dirname "$0")" || exit 1
 N="${1:-140}"
-PNG="${2:-/home/opencode/openchamber/tools/lan-http/files/zv1-vm.png}"
-STOP=/tmp/opencode/zv1_view.stop
+PNG="${2:-zv1-vm.png}"
+STOP=zv1_view.stop
 while [ ! -e "$STOP" ]; do
   rm -f "init-$N.qcow2" "init-serial-$N.log" "init-qemu-$N.err" "init-gpu-$N.log" \
         "zv1-init-$N-serial.sock" "zv1-init-$N-mon.sock" "zv1-init-$N-qmp.sock" \

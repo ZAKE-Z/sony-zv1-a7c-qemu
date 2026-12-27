@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A7C viewer VM: boot to the shooting screen, then keep the QMP connection and
-refresh a PNG into the lan-http files dir every second until a stop file
-appears (/tmp/opencode/a7c_view.stop) or SIGTERM.
+refresh a local PNG every second until a stop file
+appears (a7c_view.stop) or SIGTERM.
 
-usage: python3 -B out/a7c_keep.py out/a7c_view /home/opencode/openchamber/tools/lan-http/files/a7c-vm.png [menu]
+usage: python3 -B out/a7c_keep.py out/a7c_view a7c-vm.png [menu]
 
 env (all optional):
   A7C_REFRESH=1.0        seconds between screen grabs (default 1.0)
@@ -24,8 +24,8 @@ from PIL import Image
 outdir = sys.argv[1]
 png_out = sys.argv[2]
 want_menu = len(sys.argv) > 3 and sys.argv[3] == 'menu'
-STOP = '/tmp/opencode/a7c_view.stop'
-QUEUE = os.environ.get('VMKEY_QUEUE', '/home/opencode/openchamber/tools/lan-http/run/vmkey.queue')
+STOP = 'a7c_view.stop'
+QUEUE = os.environ.get('VMKEY_QUEUE', 'vmkey.queue')
 REFRESH = float(os.environ.get('A7C_REFRESH', '1.0'))
 KEEP_OVERLAY = os.environ.get('A7C_KEEP_OVERLAY') == '1'
 PASSTHRU = ('A7C_APPEND', 'A7C_DRIVE_OPTS', 'A7C_ICOUNT', 'A7C_SMP')

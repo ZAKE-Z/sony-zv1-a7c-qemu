@@ -119,8 +119,22 @@ for t in /proc/$p/task/*; do echo "$(busybox basename $t) $(cat $t/comm) $(cat $
 
 ---
 
-## 5. 关于触屏与 SD 卡的当前限制
+<a id="touch"></a>
+## 5. 回放单指与双指触控
 
-- 两台虚拟机目前**尚未建模物理触屏控制器与完整 SD 卡交互**：
-  - 第一阶段可先验证：加载不崩溃、不重启、配置树读取、DMP GPU/VPH 绘制、实体按键交互。
-  - 若需测试触控逻辑，建议在客户机侧通过测试程序直接调用 UI 的点击回调或通过 IPC 注入坐标事件。
+从仓库根目录运行，`--dir` 指向运行中虚拟机的 socket 目录。ZV-1 使用 `zv1-init-<run>-serial.sock`，A7C 使用 `console.sock` 或 `serial.sock`。客户机串口须停在 shell，且提供 `/usr/bin/sndcmd.elf`。请先断开占用串口的其他客户端。可选的 `--frame` 需要空闲的 QMP 连接和宿主机 Pillow，输出 PPM 和 PNG 到本地运行目录。
+
+```sh
+python3 tools/vm_touch.py zv1 235,32 --dir "$ZV1_RUN_DIR" --run 301 --frame tab
+python3 tools/vm_touch.py a7c 505,452 --dir "$A7C_RUN_DIR" --frame guide
+python3 tools/vm_touch.py zv1 200,220,400,220 170,220,430,220 140,220,460,220 --dir "$ZV1_RUN_DIR" --run 301
+```
+
+每个样本为 `x,y` 或 `x1,y1,x2,y2`，坐标范围为 0–639、0–479。同一轨迹保持指头数量一致。工具向固件队列发送事件，结束时按逆序抬起触点。返回成功只表示命令执行成功，需检查前后画面。两机搭配本地触控插件验证了功能说明和返回；插件和原厂 UI 资源不随仓库分发。
+
+ZV-1 的 `ZV1_BASE` 可指定自备的原始 eMMC 系统镜像（建议绝对路径）；切换镜像时使用新 run 编号。该位置是系统盘，不能放照片卡。两机尚未完整模拟触屏控制器和相册存储卡。可用自有照片单独测试缩放与平移算法，结果仅反映离线计算：
+
+```sh
+python3 tools/vm_photo.py input.jpg output.png 200,220,400,220:140,220,460,220 300,220:350,240
+python3 -m unittest discover -s tools -p 'test_vm*.py'
+```

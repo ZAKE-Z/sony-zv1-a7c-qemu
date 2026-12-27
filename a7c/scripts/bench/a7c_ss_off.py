@@ -6,15 +6,14 @@ camera2 page 5/10 "快门/SteadyShot" (screen hash 5f6bbb2cf98b) has
 and the setting currently reads 开 (while the shooting screen's hand icon shows
 OFF, i.e. the unit failed to initialise).
 
-usage: python3 -B /tmp/opencode/a7c_ss_off.py <set|check|watch>
+usage: python3 -B a7c_ss_off.py <set|check|watch>
   set   : navigate to the page and switch SteadyShot off (overlay is kept)
   check : open the menu again and capture that page (did the change persist?)
   watch : boot, wait for the shooting screen, watch for the camera error
 """
 import os, sys, time
 
-sys.path.insert(0, '/home/opencode/openchamber/sony-zv1-open-plugin/移植_ZV1M2_菜单到_ZV1/'
-                   'engine-research/sources/emulators/emulators/qemu-a7c/tools')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import a7c_menu_run as M
 from PIL import Image, ImageDraw
 
@@ -22,7 +21,7 @@ TAG = 'ss'
 TARGET = '5f6bbb2cf98b'          # 快门/SteadyShot 5/10
 mode = sys.argv[1] if len(sys.argv) > 1 else 'set'
 
-outdir = f'/tmp/opencode/bench/a7c_{TAG}'
+outdir = f'bench/a7c_{TAG}'
 steps_dir = os.path.join(outdir, f'steps_{mode}')
 os.makedirs(steps_dir, exist_ok=True)
 
