@@ -18,7 +18,8 @@
 
 ```bash
 cp -r zv1/board/host-speed/* <qemu-src>/
-# 将 sony_zv1.c、cxd90014_vph.c、dmp_smaph.{c,h}、dmp_shader.{c,h}、sony_fbview.c、sony_hwtimer.c 放入对应 hw/ 子目录
+# 将 sony_zv1.c、camera_isp.h、zv1_lab*.h、zv1_radio.h 和 zv1_optics.h 一起放进 hw/arm/
+# 将 cxd90014_vph.c、dmp_smaph.{c,h}、dmp_shader.{c,h}、sony_fbview.c、sony_hwtimer.c 放入对应 hw/ 子目录
 # 按 hw_arm_Kconfig.txt / hw_arm_meson.build.txt / arm-softmmu_default.mak.txt 注册 sony-zv1
 ninja -C <qemu-src>/build-zve10 -j$(nproc) qemu-system-arm
 ```
@@ -36,3 +37,7 @@ ninja -C <qemu-src>/build-zve10 -j$(nproc) qemu-system-arm
 - `tools/vm_touch.py` / `tools/vm_photo.py`：单指/双指触控轨迹回放（经客户机 `I-TpMain` 队列 `/usr/bin/sndcmd.elf`）与离线缩放平移测试工具，用法见 [TESTING_NEW_FEATURES.md](TESTING_NEW_FEATURES.md#touch)。
 
 启动前请通过环境变量（如 `ZV1_BOOTDIR`、`ZV1_BASE`、`ZV1_DRIVE_OPTS`、`ZV1_DEBUG`、`ZV1_GDB`、`QEMU_IMG`）指向你自行从机身/官方包准备的输入目录。
+
+[固定 ISP 前级输入与 SD 卡运行方法](ISP_AND_SD.md)
+
+[ZV-1 隔离无线、合成对焦与防抖：启动、客体命令、回读和验收](ZV1_LAB.md)

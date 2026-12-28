@@ -41,6 +41,8 @@
 #include "system/blockdev.h"
 #include "system/block-backend.h"
 #include "target/arm/cpu-qom.h"
+#include "camera_isp.h"
+#include "zv1_lab_mmio.h"
 
 #define ZV1_DDR0_BASE      0x00000000
 #define ZV1_DDR1_BASE      0x80000000
@@ -697,6 +699,44 @@ static uint32_t zv1_pcie_read(Zv1Regs *s, hwaddr off, uint32_t v)
     return v;
 }
 
+/*
+ * The stock kernel describes mmc0 as a local SD host, not a PCIe reader.
+ * Its UDIF records for mmc0..2 use F0300000 + n * 0x1000, IRQ 218 + n * 3.
+ * Keep development access separate from the firmware's card detect input.
+ */
+static uint32_t zv1_card_gpio(Zv1Regs *s, hwaddr off, uint32_t value)
+{
+    if (off == 0x10) {
+        value = (value | BIT(16)) & ~BIT(25);
+    }
+    return value;
+}
+
+static void zv1_create_sd(MemoryRegion *sysmem, qemu_irq *irq)
+{
+    DriveInfo *di = drive_get(IF_SD, 0, 1);
+    bool dev = g_strcmp0(getenv("CAMERA_SD_MODE"), "dev") == 0;
+    DeviceState *host, *card;
+
+    if (!di) {
+        return;
+    }
+    host = qdev_new(TYPE_SYSBUS_SDHCI);
+    qdev_prop_set_uint8(host, "sd-spec-version", 3);
+    qdev_prop_set_uint64(host, "capareg", ZV1_EMMC_CAPAREG);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(host), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(host), 0, dev ? 0x51000000 : 0xF0300000);
+    if (!dev) {
+        sysbus_connect_irq(SYS_BUS_DEVICE(host), 0, irq[218 - 32]);
+        zv1_create_regs(sysmem, "zv1.gpio-cd", 0xF2915000, 0x100,
+                        zv1_card_gpio, 1);
+    }
+    card = qdev_new(TYPE_SD_CARD);
+    qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(di), &error_fatal);
+    qdev_realize_and_unref(card, qdev_get_child_bus(host, "sd-bus"),
+                           &error_fatal);
+}
+
 /* ---- catch-all register file for unmodelled 0xF0000000..0xFCFFFFFF ---- */
 
 typedef struct Zv1Catchall {
@@ -1030,6 +1070,8 @@ static void zv1_init(MachineState *machine)
     mem = g_new(MemoryRegion, 1);
     memory_region_init_ram(mem, NULL, "zv1-ddr1", ZV1_DDR1_SIZE, &error_fatal);
     memory_region_add_subregion(sysmem, ZV1_DDR1_BASE, mem);
+    camera_isp_init(sysmem);
+    camera_lab_init(sysmem, "ZV1_LAB", "zv1.lab");
 
     /* eSRAM 1 MiB @ 0xFE000000 (BOOTRAM / SMP mailbox) + extended window. */
     mem = g_new(MemoryRegion, 1);
@@ -1179,6 +1221,8 @@ static void zv1_init(MachineState *machine)
                                    &error_fatal);
         }
     }
+
+    zv1_create_sd(sysmem, irq);
 
     /* CRCDC clock control (ready bit) and Sugilite clock acknowledge. */
     zv1_create_regs(sysmem, "zv1.crcdc", ZV1_CRCDC_BASE, 0x1000,

@@ -5,7 +5,7 @@
 
 usage: python3 -B zv1_keyd.py <run-number> [queue-file]
 """
-import os, socket, sys, time
+import os, re, secrets, socket, sys, time
 
 W = os.path.dirname(os.path.abspath(__file__))
 os.chdir(W)
@@ -56,32 +56,26 @@ def connect(timeout=10):
     raise RuntimeError("serial socket not reachable")
 
 
-def drain(s, t=0.3):
-    end = time.time() + t
-    try:
-        while time.time() < end:
-            s.recv(65536)
-    except (socket.timeout, OSError):
-        pass
-
-
 def send_key(s, cmd):
-    """Run the command in the guest and return (marker_seen, exit_code_or_None)."""
-    s.sendall((f"{cmd} ; echo rc=$? ; echo __KEYD__\n").encode())
+    """A unique split marker works with or without shell echo or stale UART data."""
+    token = secrets.token_hex(6)
+    result = re.compile(rb"KEYD_" + token.encode() + rb"=(\d+)\r?\n")
+    s.settimeout(8)
+    s.sendall(f"{cmd}; echo KEYD_'{token}'=$?\n".encode())
     buf = b""
-    end = time.time() + 8.0
-    while time.time() < end:
+    end = time.monotonic() + 8
+    while (remaining := end - time.monotonic()) > 0:
+        s.settimeout(remaining)
         try:
             d = s.recv(65536)
         except socket.timeout:
             break
         if not d:
             raise RuntimeError("serial closed")
-        buf += d
-        if buf.count(b"__KEYD__") >= 2:
-            import re
-            m = re.findall(rb"rc=(\d+)", buf)
-            return True, (int(m[-1]) if m else None)
+        buf = buf[-64:] + d
+        match = result.search(buf)
+        if match:
+            return True, int(match[1])
     return False, None
 
 
@@ -107,7 +101,6 @@ while not os.path.exists(STOP):
         if s is None:
             try:
                 s = connect()
-                drain(s)
             except Exception as e:
                 print("connect failed:", e, flush=True)
                 s = None
@@ -129,5 +122,5 @@ while not os.path.exists(STOP):
             except Exception:
                 pass
             s = None
-    time.sleep(0.2)
+    time.sleep(0.025)
 print("keyd stop", flush=True)

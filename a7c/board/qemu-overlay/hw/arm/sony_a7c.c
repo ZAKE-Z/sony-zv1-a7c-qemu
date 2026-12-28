@@ -67,6 +67,8 @@ DeviceState *cxd90045_emount_lens_create(MachineState *machine,
 #include "system/address-spaces.h"
 #include "system/system.h"
 #include "target/arm/cpu.h"
+#include "camera_isp.h"
+#include "zv1_lab_mmio.h"
 
 /* CXD90045 DWC3 gadget model (hw/usb/cxd90045_dwc3.c, from bionz-x-research qemu-a6400) */
 #define TYPE_CXD90045_DWC3 "cxd90045-dwc3"
@@ -621,6 +623,19 @@ static void a7c_set_usb_vbus(Object *obj, bool present, Error **errp)
 static bool a7c_liveview_fe;
 static char *a7c_liveview_source;
 static Cxd90045LiveViewSource a7c_lv_src;
+static GSList *a7c_lab_outputs;
+
+/* The AIF keeps a scaled plane for each channel. Rebinding it invalidates
+ * that cache once per published frame, keeping the ordinary DMA path intact.
+ * CamPig metering reads the same source pixels directly.
+ */
+static void a7c_lab_publish(const uint8_t *pixels)
+{
+    memcpy(a7c_lv_src.pixels, pixels, LAB_BYTES);
+    for (GSList *it = a7c_lab_outputs; it; it = it->next) {
+        cxd90045_aif_set_source(it->data, &a7c_lv_src);
+    }
+}
 
 static bool a7c_get_liveview_fe(Object *obj, Error **errp)
 {
@@ -873,7 +888,7 @@ static void a7c_create_camcore(MemoryRegion *sysmem)
 
 static void a7c_create_liveview_pipeline(MachineState *machine,
                                          MemoryRegion *sysmem,
-                                         qemu_irq *pic)
+                                         qemu_irq *pic, Zv1Lab *preview)
 {
     static const struct {
         hwaddr base;
@@ -904,9 +919,18 @@ static void a7c_create_liveview_pipeline(MachineState *machine,
     MemoryRegion *sif_mmio = g_new(MemoryRegion, 1);
     uint32_t *sif_regs = g_new0(uint32_t, 0x400);
 
-    cxd90045_liveview_source_parse(&a7c_lv_src,
-                                   a7c_liveview_source ? a7c_liveview_source : "bars",
-                                   &error_fatal);
+    if (preview) {
+        /* Use the same nearest-neighbour Y8 sampler as static PGM input. */
+        a7c_lv_src.kind = CXD90045_LV_PGM;
+        a7c_lv_src.width = LAB_WIDTH;
+        a7c_lv_src.height = LAB_HEIGHT;
+        a7c_lv_src.pixels = g_malloc0(LAB_BYTES);
+        preview->publish = a7c_lab_publish;
+    } else {
+        cxd90045_liveview_source_parse(&a7c_lv_src,
+                                      a7c_liveview_source ? a7c_liveview_source : "bars",
+                                      &error_fatal);
+    }
     a7c_create_camcore(sysmem);
 
     sg = qdev_new(TYPE_CXD90045_CAMPIG);
@@ -974,6 +998,9 @@ static void a7c_create_liveview_pipeline(MachineState *machine,
         sysbus_realize_and_unref(SYS_BUS_DEVICE(aif), &error_fatal);
         if (aif_groups[k].lv_ch >= 0) {
             cxd90045_aif_set_source(aif, &a7c_lv_src);
+            if (preview) {
+                a7c_lab_outputs = g_slist_prepend(a7c_lab_outputs, aif);
+            }
         }
         sysbus_mmio_map_overlap(SYS_BUS_DEVICE(aif), 0,
                                 aif_groups[k].base, -300);
@@ -1755,6 +1782,31 @@ static const MemoryRegionOps a7c_gpiox_ops = {
     .impl.max_access_size = 4,
 };
 
+/*
+ * Optional development slot. The stock power controller can take its PCIe
+ * reader offline, so attach the image to a second, polled SDHCI in this
+ * mode. PCIe then stays empty: never let two drivers own the same card.
+ * Only present when explicitly requested and a second drive was supplied.
+ */
+static bool camera_dev_sd(DriveInfo *di)
+{
+    DeviceState *host, *card;
+
+    if (!di || g_strcmp0(getenv("CAMERA_SD_MODE"), "dev") != 0) {
+        return false;
+    }
+    host = qdev_new(TYPE_SYSBUS_SDHCI);
+    qdev_prop_set_uint8(host, "sd-spec-version", 3);
+    qdev_prop_set_uint64(host, "capareg", 0x05e830b0);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(host), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(host), 0, 0x51000000);
+    card = qdev_new(TYPE_SD_CARD);
+    qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(di), &error_fatal);
+    qdev_realize_and_unref(card, qdev_get_child_bus(host, "sd-bus"),
+                           &error_fatal);
+    return true;
+}
+
 static A7cPcieEp *a7c_create_card_reader(MemoryRegion *sysmem, qemu_irq irq)
 {
     A7cPcieEp *e = g_new0(A7cPcieEp, 1);
@@ -1797,7 +1849,7 @@ static A7cPcieEp *a7c_create_card_reader(MemoryRegion *sysmem, qemu_irq irq)
      */
     {
         DriveInfo *di = drive_get(IF_SD, 0, 1);
-        if (di) {
+        if (di && !camera_dev_sd(di)) {
             DeviceState *card = qdev_new(TYPE_SD_CARD);
             qdev_prop_set_drive_err(card, "drive", blk_by_legacy_dinfo(di),
                                     &error_fatal);
@@ -3981,6 +4033,8 @@ static void a7c_create_fbview(MachineState *machine)
 
 static void sony_a7c_init(MachineState *machine)
 {
+    Zv1Lab *lab;
+    bool lab_preview = g_strcmp0(a7c_liveview_source, "lab") == 0;
     MemoryRegion *sysmem = get_system_memory();
     MemoryRegion *ram0 = g_new(MemoryRegion, 1);
     MemoryRegion *ram1 = g_new(MemoryRegion, 1);
@@ -4015,6 +4069,12 @@ static void sony_a7c_init(MachineState *machine)
     memory_region_init_ram(ram1, NULL, "sony_a7c.ram1",
                            CXD90045_RAM1_SIZE, &error_fatal);
     memory_region_add_subregion(sysmem, CXD90045_RAM1_BASE, ram1);
+    camera_isp_init(sysmem);
+    lab = camera_lab_init(sysmem, "A7C_LAB", "a7c.lab");
+    if (lab_preview && !lab) {
+        error_report("liveview-source=lab requires A7C_LAB=1");
+        exit(EXIT_FAILURE);
+    }
 
     memory_region_init_ram(sram, NULL, "sony_a7c.sram",
                            CXD90045_SRAM_SIZE, &error_fatal);
@@ -4270,8 +4330,9 @@ static void sony_a7c_init(MachineState *machine)
             sysbus_connect_irq(pl330_sbd, ev + 1, pic[(115 + ev) - 32]);
         }
     }
-    if (a7c_liveview_fe || (getenv("A7C_LIVEVIEW") && *getenv("A7C_LIVEVIEW") == '1')) {
-        a7c_create_liveview_pipeline(machine, sysmem, pic);
+    if (lab_preview || a7c_liveview_fe ||
+        (getenv("A7C_LIVEVIEW") && *getenv("A7C_LIVEVIEW") == '1')) {
+        a7c_create_liveview_pipeline(machine, sysmem, pic, lab_preview ? lab : NULL);
     }
     a7c_create_gpio_sio_submicro(pic);
     {

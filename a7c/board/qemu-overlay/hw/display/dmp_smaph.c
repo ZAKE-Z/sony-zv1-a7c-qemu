@@ -141,10 +141,8 @@ static void rgba_to_px(const uint8_t i[4], unsigned fmt, uint8_t *p)
 /* PICA200 8x8 tile, Morton order inside the tile */
 static size_t tiled_index(unsigned x, unsigned y, unsigned w)
 {
-    unsigned m = 0;
-    for (int b = 0; b < 3; b++) {
-        m |= ((x >> b) & 1) << (2 * b) | ((y >> b) & 1) << (2 * b + 1);
-    }
+    static const uint8_t spread[8] = { 0, 1, 4, 5, 16, 17, 20, 21 };
+    unsigned m = spread[x & 7] | (spread[y & 7] << 1);
     return ((size_t)(y / 8) * (w / 8) + x / 8) * 64 + m;
 }
 
@@ -183,6 +181,11 @@ static void ppf_run(SmaphState *s)
             size_t si = to_tiled ? (size_t)sy * iw + x : tiled_index(x, sy, iw);
             size_t di = to_tiled ? tiled_index(x, y, ow) : (size_t)y * ow + x;
             uint8_t px[4];
+            if (ifmt == 4 && ofmt == 4) {
+                /* A panel transfer only changes the RGBA4444 tile order. */
+                memcpy(out + 2 * di, in + 2 * si, 2);
+                continue;
+            }
             px_to_rgba(in + si * ppf_bpp[ifmt], ifmt, px);
             rgba_to_px(px, ofmt, out + di * ppf_bpp[ofmt]);
         }
@@ -780,7 +783,7 @@ static bool p3d_depth_stencil(SmaphState *s, P3dTarget *t, size_t i, float z)
     unsigned zbits = t->zbpp == 2 ? 16 : 24;
     uint32_t zmax = (1u << zbits) - 1;
     uint32_t old, val, zold, zf;
-    unsigned st = 0, nst, smask, sref, swmask;
+    unsigned st = 0, nst, smask, sref = 0, swmask = 0;
     bool pass_z;
 
     if (!t->zbuf || (!st_en && !z_en)) {

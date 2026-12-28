@@ -24,7 +24,8 @@
 #   A7C_SLOTC=1 ./run.sh        answer power-micro slot C (needs A7C_CARD_SLOT=1 too)
 #   A7C_CARD_SLOT=1 ./run.sh    PCIe1 root port + O2 Micro card reader (no card inserted)
 #   A7C_GPIO_LIVE=1 ./run.sh    GPIO inputs at the switched-on camera's levels
-#                               instruction-counted time: frame timing as on the camera
+#   A7C_LAB=1                   isolated LAB1 peripheral, -nic none
+#   A7C_LIVEVIEW_SOURCE=lab     show the latest rendered Y8 frame (requires LAB1)
 #   ./run.sh -d unimp           any extra args go to QEMU
 #
 # Screens: console 0 = "sony-fbview", the 640x480 OSD frames the camera UI
@@ -69,6 +70,7 @@ fi
 [ -n "${A7C_APPEND:-}" ] && CMDLINE="$CMDLINE $A7C_APPEND"
 
 EXTRA=()
+[ "${A7C_LAB:-0}" = 1 ] && EXTRA+=(-nic none)
 [ "${A7C_GDB:-0}" = "1" ] && EXTRA+=(-s -S)
 MACHINE="sony-a7c"
 # power micro: the camera's own status frames (power switch, battery, clock)
@@ -137,11 +139,15 @@ fi
 [ "${A7C_VPH_ARM_GATE:-0}" = "1" ] && EXTRA+=(-global cxd90014-vph.arm-gate=on)
 [ "${A7C_VPH_STAGE:-0}" = "1" ] && EXTRA+=(-global cxd90014-vph.stage-sticky=on)
 
-# A7C_SD_IMAGE=file (v1.13, experimental): a memory card in the PCIe card reader (needs
-# A7C_CARD_SLOT=1). Not seen by the camera yet: it powers the reader off at ~3.4 s and does
-# not power it on again (docs §7.17).
+# Optional raw SDHC base. All writes go to a private transient overlay.
 if [ -n "${A7C_SD_IMAGE:-}" ] && [ "$A7C_SD_IMAGE" != none ]; then
-    EXTRA+=(-drive if=sd,index=1,format=raw,file="$A7C_SD_IMAGE")
+    [[ -f "$A7C_SD_IMAGE" && "$A7C_SD_IMAGE" != *,* ]] || {
+        echo "invalid A7C_SD_IMAGE (regular image without commas required)" >&2
+        exit 1
+    }
+    export CAMERA_SD_MODE="${CAMERA_SD_MODE:-dev}"
+    case "$CAMERA_SD_MODE" in dev|native) ;; *) echo "invalid CAMERA_SD_MODE" >&2; exit 1 ;; esac
+    EXTRA+=(-drive "if=sd,index=1,format=raw,snapshot=on,file=$A7C_SD_IMAGE")
 fi
 
 if [ -z "${A7C_DISPLAY:-}" ]; then

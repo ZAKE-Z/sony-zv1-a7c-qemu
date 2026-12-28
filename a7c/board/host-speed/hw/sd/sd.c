@@ -51,6 +51,7 @@
 #include "qemu/module.h"
 #include "sdmmc-internal.h"
 #include "trace.h"
+#include "sd-bulk.h"
 
 //#define DEBUG_SD 1
 
@@ -2653,6 +2654,39 @@ static uint8_t sd_read_byte(SDState *sd)
     }
 
     return ret;
+}
+
+/*
+ * Keep CMD17/CMD18 range checks, block fetch and state transitions in the
+ * byte implementation. Only the middle of an already fetched block is a
+ * plain copy. Never span a block boundary or bypass a custom read method.
+ */
+size_t sd_read_block_chunk(SDState *sd, uint8_t *buf, size_t len)
+{
+    size_t end, n;
+
+    if (len < 3 || sd->state != sd_sendingdata_state ||
+        (sd->current_cmd != 17 && sd->current_cmd != 18) ||
+        SDMMC_COMMON_GET_CLASS(sd)->read_byte != sd_read_byte ||
+        !sd->blk || !blk_is_inserted(sd->blk) ||
+        (sd->card_status & (ADDRESS_ERROR | WP_VIOLATION))) {
+        return 0;
+    }
+    end = sd->current_cmd == 18 ? sd_blk_len(sd) : sd->data_size;
+    if (end > sizeof(sd->data) || sd->data_offset >= end ||
+        end - sd->data_offset < 3) {
+        return 0;
+    }
+    n = MIN(len, end - sd->data_offset);
+    buf[0] = sd_read_byte(sd);
+    if (sd->data_offset == 0 || sd->state != sd_sendingdata_state ||
+        (sd->card_status & (ADDRESS_ERROR | WP_VIOLATION))) {
+        return 1;
+    }
+    memcpy(buf + 1, sd->data + sd->data_offset, n - 2);
+    sd->data_offset += n - 2;
+    buf[n - 1] = sd_read_byte(sd);
+    return n;
 }
 
 static bool sd_receive_ready(SDState *sd)

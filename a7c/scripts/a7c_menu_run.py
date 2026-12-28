@@ -73,9 +73,10 @@ def analyze(data):
     if _np is not None and len(px) % 3 == 0:
         # vectorised: identical results, ~10x faster than the pixel loop
         a = _np.frombuffer(px, dtype=_np.uint8).reshape(-1, 3)
-        nz = int((a > 24).any(axis=1).sum())
-        s = a.sum(axis=0, dtype=_np.int64)
-        r, g, b = int(s[0]), int(s[1]), int(s[2])
+        # Avoid reductions along 307,200 separate three-byte rows.
+        red, green, blue = a.T
+        nz = int(_np.count_nonzero(_np.maximum(_np.maximum(red, green), blue) > 24))
+        r, g, b = int(red.sum()), int(green.sum()), int(blue.sum())
     else:
         nz = 0
         r = g = b = 0
@@ -242,6 +243,8 @@ class Run:
         self.last_hash = None
         self._last_raw = None
         self._last_a = None
+        self._grab_fd = None
+        self._use_memfd = hasattr(os, 'memfd_create') and Path('/proc/self/fd').is_dir()
         self.nframes = 0
         self.marks = {}
         self.t0 = None
@@ -253,7 +256,10 @@ class Run:
         return rec
 
     def start(self):
-        cmd = ['bash', str(HERE / 'run.sh'),
+        runner = HERE / 'run.sh'
+        if not runner.is_file():
+            runner = Path(__file__).with_name('run.sh')
+        cmd = ['bash', str(runner),
                '-chardev', f'socket,id=con,path={self.console_sock},server=on,wait=off,logfile={self.console_log}',
                '-qmp', f'unix:{self.qmp_path},server=on,wait=off',
                *self.qemu_args]
@@ -280,12 +286,24 @@ class Run:
 
     def grab(self, device='vph', save_changed=True, tag='s'):
         """Screendump, analyse, save when content changed."""
-        path = self.out / '_grab.ppm'
-        try:
-            self.qmp.cmd('screendump', filename=str(path), device=device, head=0)
-        except Exception:
-            self.qmp.cmd('screendump', filename=str(path))
-        data = path.read_bytes()
+        # Keep the existing PPM file contract for test scenarios. The live
+        # viewer consumes bytes directly and reuses one anonymous file.
+        if not save_changed and self._use_memfd:
+            if self._grab_fd is None:
+                self._grab_fd = os.memfd_create("a7c-vph")
+            path = Path(f"/proc/{os.getpid()}/fd/{self._grab_fd}")
+            os.ftruncate(self._grab_fd, 0)
+            result = self.qmp.cmd('screendump', filename=str(path), device=device, head=0)
+            if 'error' in result or not os.fstat(self._grab_fd).st_size:
+                self._use_memfd = False
+                return self.grab(device, save_changed, tag)
+            data = os.pread(self._grab_fd, os.fstat(self._grab_fd).st_size, 0)
+        else:
+            path = self.out / '_grab.ppm'
+            result = self.qmp.cmd('screendump', filename=str(path), device=device, head=0)
+            if 'error' in result:
+                raise RuntimeError(result['error'])
+            data = path.read_bytes()
         if data == self._last_raw:
             # unchanged screen: reuse the previous analysis (a 640x480 analysis
             # costs ~50 ms in Python, the memcmp ~0.1 ms)
@@ -306,6 +324,10 @@ class Run:
             self.ev('frame', nz=a['nz'], hash=a['hash'], file=name,
                     mean=a['mean'])
         return a
+
+    @property
+    def frame_bytes(self):
+        return self._last_raw
 
     def save_png(self, a, name):
         if 'file' in a:
@@ -366,6 +388,9 @@ class Run:
                 os.killpg(self.proc.pid, signal.SIGKILL)
                 rc = self.proc.wait(5)
         self.qmp.close()
+        if self._grab_fd is not None:
+            os.close(self._grab_fd)
+            self._grab_fd = None
         return rc
 
     def alive(self):
@@ -474,7 +499,7 @@ def wait_content(r, phase_state):
         if time.monotonic() - r.t0 > 420:
             r.ev('deadline-boot')
             return None
-        time.sleep(2.0)
+        time.sleep(.45 if phase_state == 'view' else 2.0)
 
 
 def run_baseline(outdir, tail_guest=60, qemu_args=()):

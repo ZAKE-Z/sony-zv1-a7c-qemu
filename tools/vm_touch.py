@@ -1,4 +1,4 @@
-"""Replay LCD contacts through the ZV-1 and A7C QEMU guests' native I-TpMain queue."""
+"""Replay LCD contacts through guest sndcmd (I-TpMain on stock ZV-1 G4)."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -9,10 +9,22 @@ import socket
 import time
 
 
+def raw_xy(x, y):
+    return (round(x * 255 / 639) << 16) | round(y * 255 / 479)
+
+
+def report_words(x, y, slot, down):
+    """Four LE32 words supplied to sndcmd. The firmware calibrates the raw XY."""
+    sample = int(time.monotonic() * 1000) & 0x7fff
+    aux = (sample << 16) | (32 * down << 8) | slot
+    return 0x01000000, raw_xy(x, y), down, aux
+
+
 class Camera(ExitStack):
     def __init__(self, path, model, run="1"):
         super().__init__()
         self.path = Path(path).resolve()
+        self.model = model
         prefix = f"zv1-init-{run}-" if model == "zv1" else ""
         self.prefix = prefix
         serial = prefix + "serial.sock"
@@ -51,16 +63,19 @@ class Camera(ExitStack):
             raise RuntimeError(text[-600:])
         return text
 
-    def frame(self, name):
-        from PIL import Image
-        if not name or Path(name).name != name:
-            raise ValueError("expected a frame name without directories")
+    def connect_qmp(self):
         if not hasattr(self, "qmp"):
             self.qmp = self.connect(self.prefix + "qmp.sock")
             self.stream = self.enter_context(self.qmp.makefile("rb"))
             if "QMP" not in json.loads(self.stream.readline()):
                 raise RuntimeError("missing QMP greeting")
             self.execute("qmp_capabilities")
+
+    def frame(self, name):
+        from PIL import Image
+        if not name or Path(name).name != name:
+            raise ValueError("expected a frame name without directories")
+        self.connect_qmp()
         ppm = self.path / (name + ".ppm")
         self.execute("screendump", filename=str(ppm), device="vph", head=0)
         im = Image.open(ppm)
@@ -68,11 +83,11 @@ class Camera(ExitStack):
         return hashlib.sha256(im.tobytes()).hexdigest()[:16]
 
     def report(self, x, y, slot, down):
-        # Guest input report: sample clock, pressure and contact slot.
-        xy = (round(x * 255 / 639) << 16) | round(y * 255 / 479)
-        sample = int(time.monotonic() * 1000) & 0x7fff
-        aux = (sample << 16) | (32 * down << 8) | slot
-        self.shell(f"/usr/bin/sndcmd.elf 0x007b0026 d:0x01000000 d:{xy} d:{down} d:{aux}")
+        self.send_report(report_words(x, y, slot, down))
+
+    def send_report(self, words):
+        key, xy, down, aux = words
+        self.shell(f"/usr/bin/sndcmd.elf 0x007b0026 d:0x{key:08x} d:{xy:d} d:{down:d} d:{aux:d}")
 
     def touch(self, points):
         if not points or len(points[0]) not in (2, 4):

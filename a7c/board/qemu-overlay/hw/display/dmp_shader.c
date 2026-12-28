@@ -57,8 +57,10 @@
 static const float sh_rom[4] = { 0.0f, 0.5f, 1.0f, 2.0f };
 
 typedef struct ShCtx {
-    DmpVec4 x[SH_NREG];
-    DmpVec4 y[SH_NREG];
+    /* sh_write has a four-bit destination. Higher indices never change,
+     * so read them directly from funif instead of copying 8 KiB/pixel. */
+    DmpVec4 x[SH_NV];
+    DmpVec4 y[SH_NV];
     DmpVec4 v[SH_NV];           /* inputs (attributes / varyings) */
     DmpVec4 o[SH_NV];           /* outputs */
     const DmpShaderProg *p;
@@ -111,7 +113,7 @@ static const float *sh_src1(ShCtx *c, uint32_t w0, uint32_t w1)
     if (sel & 2) {
         return c->v[idx & (SH_NV - 1)].v;
     }
-    if (w1 & 0x80) {
+    if ((w1 & 0x80) || idx >= SH_NV) {
         return c->p->funif[idx].v;
     }
     return (sel & 1) ? c->y[idx].v : c->x[idx].v;
@@ -123,13 +125,13 @@ static const float *sh_src2(ShCtx *c, uint32_t w0)
 
     switch ((w0 >> 21) & 7) {
     case 1:
-        return c->y[idx].v;
+        return idx < SH_NV ? c->y[idx].v : c->p->funif[idx].v;
     case 2:
         return c->v[idx & (SH_NV - 1)].v;
     case 4:
         return c->p->funif[idx].v;
     default:
-        return c->x[idx].v;
+        return idx < SH_NV ? c->x[idx].v : c->p->funif[idx].v;
     }
 }
 

@@ -1,6 +1,8 @@
 # Official Sony firmware, dumps, and generated VM disk images (NEVER commit!)
 *.img
+*.IMG
 *.bin
+*.BIN
 *.dat
 *.DAT
 *.exe
@@ -46,3 +48,21 @@ runs/
 __pycache__/
 *.pyc
 .venv/
+
+# Local builds, LAB1/ISP fixtures, SD backing paths and touch traces
+qemu-system-arm
+qemu-img
+zv1-arm
+a7c-arm
+labctl
+sdslot
+/frame
+*.raw12
+*.rgb16
+*.pgm
+*.y8
+card.json
+*-trace.json
+/a7c-lab-*/
+/zv1-[0-9]*/
+/evidence/

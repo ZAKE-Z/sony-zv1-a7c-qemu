@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """A7C viewer VM: boot to the shooting screen, then keep the QMP connection and
-refresh a local PNG every second until a stop file
+refresh a local PNG until a stop file
 appears (a7c_view.stop) or SIGTERM.
 
 usage: python3 -B out/a7c_keep.py out/a7c_view a7c-vm.png [menu]
 
 env (all optional):
-  A7C_REFRESH=1.0        seconds between screen grabs (default 1.0)
+  A7C_REFRESH=0.15        seconds between screen grabs (default 0.15)
   A7C_KEEP_OVERLAY=1     reuse out/<dir>/emmc.qcow2 instead of a fresh overlay,
                          so camera settings survive a restart
   A7C_APPEND / A7C_DRIVE_OPTS / A7C_ICOUNT / A7C_SMP
                          passed through to run.sh (kernel cmdline additions,
                          -drive options, -icount shift, guest CPU count)
 """
-import os, signal, sys, time
+import io, os, signal, sys, time
+from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -26,7 +27,7 @@ png_out = sys.argv[2]
 want_menu = len(sys.argv) > 3 and sys.argv[3] == 'menu'
 STOP = 'a7c_view.stop'
 QUEUE = os.environ.get('VMKEY_QUEUE', 'vmkey.queue')
-REFRESH = float(os.environ.get('A7C_REFRESH', '1.0'))
+REFRESH = max(.025, float(os.environ.get('A7C_REFRESH', '0.15')))
 KEEP_OVERLAY = os.environ.get('A7C_KEEP_OVERLAY') == '1'
 PASSTHRU = ('A7C_APPEND', 'A7C_DRIVE_OPTS', 'A7C_ICOUNT', 'A7C_SMP')
 env_extra = {k: os.environ[k] for k in PASSTHRU if k in os.environ}
@@ -56,9 +57,21 @@ if a:
     print('SHOOT', a['hash'], a['guest'], a['nz'], flush=True)
     if want_menu:
         time.sleep(1.0)
-        r.key('m', hold_ms=1500)
-        time.sleep(4.0)
-        f = r.grab(); r.guest.update(); r.save_png(f, 'menu_open')
+        r.key('m', hold_ms=650)
+        deadline = time.monotonic() + 15
+        previous = None
+        while True:
+            f = r.grab(save_changed=False)
+            now = time.monotonic()
+            if previous != f['hash']:
+                previous, since = f['hash'], now
+            if (now >= deadline or
+                    (20000 <= f['nz'] < 180000 and now - since >= .4)):
+                break
+            time.sleep(.12)
+        f = r.grab()
+        r.guest.update()
+        r.save_png(f, 'menu_open')
         print('MENU', f['hash'], f['guest'], f['nz'], flush=True)
 else:
     print('NO SHOOT SCREEN', r.marks, flush=True)
@@ -72,13 +85,15 @@ signal.signal(signal.SIGINT, onterm)
 
 tmp = png_out + '.tmp.png'
 n = 0
-errs = 0
+error_since = None
+pending = deque()
+next_frame = 0.0
 # A live-view frame animates, so a shooting-like frame (nz > 200000) that stays
 # byte-identical is a frozen camera: the E:62 screen can appear in variants the
 # hash/border heuristic misses, and then the viewer would sit on it for hours.
 STUCK_SECS = float(os.environ.get('A7C_STUCK_SECS', '90'))
 last_hash = None
-last_change = time.time()
+last_change = time.monotonic()
 while not stop and r.alive() and not os.path.exists(STOP):
     try:
         with open(QUEUE, 'r', encoding='utf-8') as qf:
@@ -97,42 +112,50 @@ while not stop and r.alive() and not os.path.exists(STOP):
                 stop = True
                 break
             if len(parts) == 2 and parts[0] == 'a7c' and parts[1] in KEYMAP:
-                print('key', parts[1], '->', KEYMAP[parts[1]], flush=True)
-                r.key(KEYMAP[parts[1]], hold_ms=300)
-                time.sleep(1.0)
+                pending.append(parts[1])
     except FileNotFoundError:
         pass
     except Exception as e:
         print('queue error', e, flush=True)
     try:
+        if stop:
+            break
+        if pending:
+            key = pending.popleft()
+            print('key', key, '->', KEYMAP[key], flush=True)
+            r.key(KEYMAP[key], hold_ms=300)
+        elif time.monotonic() < next_frame:
+            time.sleep(min(.025, max(0, next_frame - time.monotonic())))
+            continue
         f = r.grab(save_changed=False)
+        next_frame = time.monotonic() + REFRESH
         if f['hash'] != last_hash:
             last_hash = f['hash']
-            last_change = time.time()
+            last_change = time.monotonic()
         if f.get('err'):
-            errs += 1
-            if errs == 8:
+            if error_since is None:
+                error_since = time.monotonic()
+            elif time.monotonic() - error_since >= 8:
                 print('camera error for 8 s -> restarting VM', flush=True)
                 stop = True
-        elif f['nz'] > 200000 and time.time() - last_change > STUCK_SECS:
+        elif f['nz'] > 200000 and time.monotonic() - last_change > STUCK_SECS:
             print(f'live-view frame static for {STUCK_SECS:.0f} s '
                   f'(hash {f["hash"]}) -> restarting VM', flush=True)
             stop = True
         else:
-            errs = 0
+            error_since = None
         # unchanged screen: keep the PNG already published (grab() reuses its
         # analysis, so this is a ~0.1 ms memcmp instead of a 50 ms pixel pass)
         if not (f.get('same') and os.path.exists(png_out)):
-            src = r.out / '_grab.ppm'
-            if src.exists():
-                Image.open(src).convert('RGB').save(tmp, format='PNG', compress_level=1)
+            if r.frame_bytes:
+                Image.open(io.BytesIO(r.frame_bytes)).convert('RGB').save(tmp, format='PNG', compress_level=1)
                 os.replace(tmp, png_out)
                 n += 1
                 if n % 30 == 1:
                     print('refresh', n, f['hash'], 'g', f['guest'], 'err', f['err'], flush=True)
     except Exception as e:
+        error_since = None
         print('refresh error', e, flush=True)
         time.sleep(1.0)
-    time.sleep(REFRESH)
 
 print('stopping, rc', r.quit(), flush=True)

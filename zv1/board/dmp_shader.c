@@ -57,8 +57,10 @@
 static const float sh_rom[4] = { 0.0f, 0.5f, 1.0f, 2.0f };
 
 typedef struct ShCtx {
-    DmpVec4 x[SH_NREG];
-    DmpVec4 y[SH_NREG];
+    /* sh_write has a four-bit destination. Higher indices never change,
+     * so read them directly from funif instead of copying 8 KiB/pixel. */
+    DmpVec4 x[SH_NV];
+    DmpVec4 y[SH_NV];
     DmpVec4 v[SH_NV];           /* inputs (attributes / varyings) */
     DmpVec4 o[SH_NV];           /* outputs */
     const DmpShaderProg *p;
@@ -111,7 +113,7 @@ static const float *sh_src1(ShCtx *c, uint32_t w0, uint32_t w1)
     if (sel & 2) {
         return c->v[idx & (SH_NV - 1)].v;
     }
-    if (w1 & 0x80) {
+    if ((w1 & 0x80) || idx >= SH_NV) {
         return c->p->funif[idx].v;
     }
     return (sel & 1) ? c->y[idx].v : c->x[idx].v;
@@ -123,13 +125,13 @@ static const float *sh_src2(ShCtx *c, uint32_t w0)
 
     switch ((w0 >> 21) & 7) {
     case 1:
-        return c->y[idx].v;
+        return idx < SH_NV ? c->y[idx].v : c->p->funif[idx].v;
     case 2:
         return c->v[idx & (SH_NV - 1)].v;
     case 4:
         return c->p->funif[idx].v;
     default:
-        return c->x[idx].v;
+        return idx < SH_NV ? c->x[idx].v : c->p->funif[idx].v;
     }
 }
 
@@ -205,23 +207,8 @@ bool dmp_shader_run(DmpShaderStage stage, const DmpShaderProg *prog,
                     const DmpVec4 *in, unsigned nin,
                     DmpVec4 *out, unsigned nout)
 {
-    static int dbg_runs, dbg_frag;
     ShCtx c;
     unsigned pc = prog->entry, sp = 0, stack[SH_STACK];
-    bool dbg = (stage == DMP_SH_FRAGMENT) ? (dbg_frag < 2) : false;
-    if (stage == DMP_SH_FRAGMENT) dbg_frag++; else dbg_runs++;
-    if (dbg) {
-        fprintf(stderr, "shdbg: FRAG#%d stage=%d entry=%x ncode=%u nin=%u funif0=(%.2f,%.2f,%.2f,%.2f) in0=(%.2f,%.2f,%.2f,%.2f) in1=(%.2f,%.2f,%.2f,%.2f) in2=(%.2f,%.2f,%.2f,%.2f)\n",
-                dbg_frag, (int)stage, prog->entry, prog->ncode, nin,
-                prog->funif[0].v[0], prog->funif[0].v[1], prog->funif[0].v[2], prog->funif[0].v[3],
-                in[0].v[0], in[0].v[1], in[0].v[2], in[0].v[3],
-                nin>1?in[1].v[0]:0.f, nin>1?in[1].v[1]:0.f, nin>1?in[1].v[2]:0.f, nin>1?in[1].v[3]:0.f,
-                nin>2?in[2].v[0]:0.f, nin>2?in[2].v[1]:0.f, nin>2?in[2].v[2]:0.f, nin>2?in[2].v[3]:0.f);
-        fprintf(stderr, "shdbg: code@entry:");
-        for (unsigned k = prog->entry; k < prog->entry + 32 && k < prog->ncode; k++)
-            fprintf(stderr, " %08x/%08x", prog->code[2*k], prog->code[2*k+1]);
-        fprintf(stderr, "\n");
-    }
     c.p = prog;
     c.fs = stage == DMP_SH_FRAGMENT;
     c.a0 = 0;
@@ -237,7 +224,6 @@ bool dmp_shader_run(DmpShaderStage stage, const DmpShaderProg *prog,
         }
     }
     memcpy(c.o, c.v, sizeof(c.o));
-    unsigned dbg_steps = 0;
     for (unsigned step = 0; step < SH_MAX_STEPS; step++) {
         if (2 * pc + 1 >= DMP_SH_MAX_CODE) {
             return sh_unimp(pc, 0, 0, "pc out of range");
@@ -245,10 +231,6 @@ bool dmp_shader_run(DmpShaderStage stage, const DmpShaderProg *prog,
         uint32_t w0 = prog->code[2 * pc], w1 = prog->code[2 * pc + 1];
         unsigned op = (w1 >> 20) & 0xff;
         unsigned next = pc + 1;
-        if (dbg && dbg_steps < 120) {
-            fprintf(stderr, "shdbg: step %u pc=%u op=%02x w0=%08x w1=%08x\n", dbg_steps, pc, op, w0, w1);
-        }
-        dbg_steps++;
         if (op == 0) {
             switch ((w1 >> 12) & 0xff) {
             case 0x0:
@@ -383,11 +365,6 @@ bool dmp_shader_run(DmpShaderStage stage, const DmpShaderProg *prog,
 done:
     for (unsigned i = 0; i < nout && i < DMP_SH_NUM_OUTPUT && i < SH_NV; i++) {
         out[i] = c.o[i];
-    }
-    if (dbg) {
-        fprintf(stderr, "shdbg: done entry=%x steps=%u out0=(%.3f,%.3f,%.3f,%.3f) out1=(%.3f,%.3f,%.3f,%.3f)\n",
-                prog->entry, dbg_steps, c.o[0].v[0], c.o[0].v[1], c.o[0].v[2], c.o[0].v[3],
-                c.o[1].v[0], c.o[1].v[1], c.o[1].v[2], c.o[1].v[3]);
     }
     return true;
 }

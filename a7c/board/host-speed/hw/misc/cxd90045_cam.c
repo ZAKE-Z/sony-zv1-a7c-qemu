@@ -747,8 +747,13 @@ static bool aif_write_liveview_plane(Cxd90045AifState *s, unsigned ch)
         return false;
     }
     span = pitch * (lines - 1u) + lb;
-    /* Restrict DMA writes strictly to guest heap/framebuffers in RAM0. */
-    if (base < 0x04800000u || (uint64_t)base + span > 0x40000000ULL) {
+    /* In the reduced-OSD shooting view the A7C switches from RAM0 to
+     * two on-chip Y8 slots. Match the complete observed ch3 descriptor
+     * (also scanned out by VPH ch51); the rest of SRAM holds live state. */
+    bool panel_slot = ch == 3 && lb == 1024 && skip == 128 && lines == 684 &&
+                      (base == 0xfe060000u || base == 0xfe16a400u);
+    if (!panel_slot &&
+        (base < 0x04800000u || (uint64_t)base + span > 0x40000000ULL)) {
         qemu_log_mask(LOG_GUEST_ERROR, "cxd90045-aif: invalid Y8 PA %#x\n",
                       base);
         return false;

@@ -20,7 +20,11 @@
 
 1. 准备 QEMU v10.1.0 源码树并应用 `a7c/board/qemu-v10.1.0-sony-a7c.patch`。
 2. 覆盖 `a7c/board/qemu-overlay/` 中的全部文件（已包含最新的 E:62 修复版 `sony_a7c.c` 与 `cxd90014_vph.c`）。
-3. 覆盖 `a7c/board/host-speed/` 中的 5 个 QEMU 宿主加速文件（`accel/`、`tcg/`、`util/`、`hw/sd/`、`meson.build`）。
+   **编译依赖**：从仓库根将双机共享的 LAB1 头文件一同放入新源码树，运行时未启用 LAB1 也需要这些头文件。`QEMU_SRC` 指向已应用补丁的独立构建副本。
+   ```bash
+   cp zv1/board/{zv1_lab,zv1_lab_mmio,zv1_radio,zv1_optics}.h "$QEMU_SRC/hw/arm/"
+   ```
+3. 覆盖 `a7c/board/host-speed/` 中的全部 QEMU 宿主加速文件（`accel/`、`tcg/`、`util/`、`hw/sd/`、`meson.build`）。
 4. 确保 `configs/devices/arm-softmmu/default.mak` 启用 `CONFIG_SONY_A7C=y`，`hw/arm/Kconfig` 的 `SONY_A7C` 选中 `SD`/`SDHCI`/`SPLIT_IRQ`，`hw/{display,misc,usb}/meson.build` 包含对应 `.c` 文件。
 5. 编译：
    ```bash
@@ -34,7 +38,7 @@
 python3 a7c/scripts/a7c_extract.py <转储目录>
 
 # 以完整外设模式启动（建议搭配 A7C_DRIVE_OPTS=snapshot=on 或独立 qcow2 覆盖层）
-A7C_FULL=1 A7C_APPEND="loglevel=4" A7C_DRIVE_OPTS=cache=unsafe ./a7c/scripts/run.sh
+A7C_FULL=1 A7C_APPEND="loglevel=4" A7C_DRIVE_OPTS=cache=unsafe bash a7c/scripts/run.sh
 ```
 
 常用环境变量：
@@ -44,6 +48,9 @@ A7C_FULL=1 A7C_APPEND="loglevel=4" A7C_DRIVE_OPTS=cache=unsafe ./a7c/scripts/run
 - `A7C_HOSTWIN=<file>`：映射 16 MiB 宿主机共享内存窗到客户机 `PA 0x50000000`。
 - `A7C_GDB=1`：开启 GDB stub。
 - `A7C_VPH_DEBUG=1`：开启 VPH 显示调试输出。
+- `A7C_LAB=1`：开启隔离开发外设，启动器加入 `-nic none`。配合 `A7C_LIVEVIEW_SOURCE=lab` 可将 LAB1 输出送到取景画面，参见 [A7C LAB1 验证](A7C_LAB.md)。
 
 其他实用脚本（位于 [a7c/scripts/](../a7c/scripts/)）：`a7c_menu_run.py`、`a7c_rsp.py`（轻量级 Python RSP 调试客户端）、`panel_ctl.py`、`e62catch.py`、`wbi.py`、`bench/`。
 触控回放与离线缩放测试工具见仓库根目录 `tools/vm_touch.py`、`tools/vm_photo.py`，用法见 [TESTING_NEW_FEATURES.md](TESTING_NEW_FEATURES.md#touch)。
+
+[固定 ISP 前级输入与 SD 卡运行方法](ISP_AND_SD.md)

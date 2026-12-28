@@ -17,7 +17,7 @@ os.chdir(W)
 RES = os.path.abspath(os.path.join(W, "../../../.."))
 Q = os.path.abspath(os.path.join(W, "../qemu-src"))
 FS = os.path.join(RES, "full-system")
-SYS = os.path.join(FS, "tools")
+SYS = os.environ.get("ZV1_SYSROOT", os.path.join(FS, "tools"))
 ZQ = os.path.abspath(os.path.join(W, "../.."))
 QIMG = os.environ.get("QEMU_IMG", "qemu-img")
 
@@ -29,7 +29,7 @@ IV = os.path.join(BOOTDIR, "initrd.img")
 env = os.environ.copy()
 env["PATH"] = f"{ZQ}/work/bin:{SYS}/usr/bin:" + env.get("PATH", "")
 env["LD_LIBRARY_PATH"] = f"{SYS}/usr/lib/x86_64-linux-gnu"
-env["TMPDIR"] = f"{ZQ}/work/tmp"
+env["TMPDIR"] = os.environ.get("ZV1_TMPDIR", f"{ZQ}/work/tmp")
 
 KEYS = {"menu": "m", "up": "a", "left": "c", "down": "d", "right": "e", "ok": "f"}
 
@@ -56,7 +56,7 @@ for p in (serial_log, err_log, gpu_log, sock_path, mon_path, qmp_path):
     if os.path.exists(p): os.unlink(p)
 
 qargs = [
-    f"{Q}/build-zve10/qemu-system-arm",
+    os.environ.get("ZV1_QEMU", f"{Q}/build-zve10/qemu-system-arm"),
     "-M", f"sony-zv1,clock-flag=off,kemco={W}/kemco-capid.txt,backup={W}/Backup.bin,avcam={W}/av-cam.bin",
     "-m", "1G", "-kernel", KV, "-initrd", IV,
     "-drive", f"if=sd,index=0,file={overlay},format=qcow2",
@@ -66,6 +66,16 @@ qargs = [
     "-serial", f"file:bt-uart-{N}.bin",
     "-qmp", f"unix:{qmp_path},server=on,wait=off",
 ]
+if env.get("ZV1_LAB") == "1":
+    qargs += ["-nic", "none"]
+# Optional raw SDHC base. Use a private transient overlay for each boot.
+sd_image = os.environ.get("ZV1_SD_IMAGE")
+if sd_image and sd_image != "none":
+    if not os.path.isfile(sd_image) or "," in sd_image:
+        raise SystemExit("invalid ZV1_SD_IMAGE (regular image without commas required)")
+    if env.setdefault("CAMERA_SD_MODE", "dev") not in ("dev", "native"):
+        raise SystemExit("invalid CAMERA_SD_MODE")
+    qargs += ["-drive", f"if=sd,index=1,format=raw,snapshot=on,file={sd_image}"]
 # Perf knobs (all optional, default = the plain viewer configuration):
 #   ZV1_DEBUG=1      keep the GPU trace + VPH debug lines (off by default: they
 #                    only cost host time and log writes)
@@ -247,27 +257,31 @@ try:
             next_bt = now + 2.0
         time.sleep(0.2)
     if ready_at is None: raise RuntimeError("no SetContentTarget")
-    # wait 8s then open MENU
-    time.sleep(8)
+    # A short settle after the boot marker, then wait for visible changes.
+    time.sleep(2)
     from menu_pixels import pixels, highlight
+    def stable_panel(previous=None, timeout=6):
+        path = os.path.join(W, f"menucur_{N}.ppm")
+        end = time.monotonic() + timeout
+        prior = None
+        since = 0
+        while time.monotonic() < end:
+            if os.path.exists(path):
+                os.unlink(path)
+            mon_cmd(mon, f'screendump "{path}" vph 0')
+            data = pixels(path)
+            if data != prior:
+                prior, since = data, time.monotonic()
+            elif (time.monotonic() - since >= (.45 if previous is None else .30) and
+                  ((highlight(data) == 1 and max(data[440*1920:]) > 100)
+                   if previous is None else data != previous)):
+                return data, True
+            time.sleep(.07)
+        return prior, False
+
     snap(mon, "premenu")
     action("m")
-    # wait stable menu
-    menu_ok = False; prior = None
-    for i in range(40):
-        time.sleep(1.0)
-        f = parse_bt(bt_path)
-        mon_dump(mon, 0x03585000, 0x40000, bt_path) if False else None
-        path = os.path.join(W, f"menucur_{N}.ppm")
-        if os.path.exists(path): os.unlink(path)
-        mon_cmd(mon, f'screendump {path} vph 0')
-        data = pixels(path)
-        if highlight(data) == 1:
-            if prior == data:
-                menu_ok = True; break
-            prior = data
-        else:
-            prior = None
+    panel, menu_ok = stable_panel(timeout=40)
     snap(mon, "menu")
     print("menu_ok", menu_ok, flush=True)
     if not menu_ok: raise RuntimeError("menu not stable")
@@ -275,7 +289,8 @@ try:
         act = KEYS.get(k, k)
         print(f"--- key {i+1}: {k} ({act})", flush=True)
         action(act)
-        time.sleep(8.0 if k == 'ok' else 2.5)
+        panel, changed = stable_panel(panel, timeout=8 if act == "f" else 4)
+        print("stable panel change", changed, flush=True)
         snap(mon, f"step{i+1}_{k}")
         # check for reboot in serial
         with lock: tail = bytes(sbuf[-4000:])

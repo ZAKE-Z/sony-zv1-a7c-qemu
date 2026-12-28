@@ -201,7 +201,11 @@ static void vph_compose(VphState *s, uint32_t *dst, uint32_t W, uint32_t H,
                         bool yuv_on, int ky, int ko, unsigned bpp,
                         bool osd_scale, bool osd_armed)
 {
-    memset(dst, 0, (size_t)W * H * 4);
+    /* Both layers use nearest-neighbour sampling. Build the horizontal
+     * map once per layer instead of dividing for each pixel on every row. */
+    g_autofree uint16_t *xmap = NULL;
+    bool filled = false;
+
     vph_opaque = 0;
 
     /* YUV layer (ch51 panel / ch52 line) */
@@ -219,17 +223,25 @@ static void vph_compose(VphState *s, uint32_t *dst, uint32_t W, uint32_t H,
         uint32_t lines = R(AIF(ky) + 0x2C) + 1;
         if (base && lb && lb <= 8192 && lines < 4096) {
             g_autofree uint8_t *row = g_malloc(lb);
+            xmap = g_new(uint16_t, W);
+            for (uint32_t x = 0; x < W; x++) {
+                xmap[x] = (uint64_t)x * lb / W;
+            }
+            filled = true;
             for (uint32_t y = 0; y < H; y++) {
                 uint32_t sy = (uint64_t)y * lines / H;
                 address_space_read(&address_space_memory,
                                    base + (uint64_t)sy * pitch,
                                    MEMTXATTRS_UNSPECIFIED, row, lb);
                 for (uint32_t x = 0; x < W; x++) {
-                    uint8_t l = row[(uint64_t)x * lb / W];
+                    uint8_t l = row[xmap[x]];
                     dst[y * W + x] = 0xff000000u | l << 16 | l << 8 | l;
                 }
             }
         }
+    }
+    if (!filled) {
+        memset(dst, 0, (size_t)W * H * 4);
     }
     /* OSD layer (ch53 panel / ch54 line) */
     uint32_t base = R(AIF(ko) + 0x20), lb = R(AIF(ko) + 0x24);
@@ -244,6 +256,14 @@ static void vph_compose(VphState *s, uint32_t *dst, uint32_t W, uint32_t H,
         uint32_t oh = osd_scale ? H : MIN(lines, H);
         uint32_t dw = osd_scale ? W : MIN(ow, W);
         int64_t last = -1;
+        if (osd_scale) {
+            if (!xmap) {
+                xmap = g_new(uint16_t, W);
+            }
+            for (uint32_t x = 0; x < W; x++) {
+                xmap[x] = (uint64_t)x * ow / W;
+            }
+        }
         for (uint32_t y = 0; y < oh; y++) {
             uint32_t sy = osd_scale ? (uint64_t)y * lines / H : y;
             if (sy != last) {
@@ -253,7 +273,7 @@ static void vph_compose(VphState *s, uint32_t *dst, uint32_t W, uint32_t H,
                 last = sy;
             }
             for (uint32_t dx = 0; dx < dw; dx++) {
-                uint32_t x = osd_scale ? (uint64_t)dx * ow / W : dx;
+                uint32_t x = osd_scale ? xmap[dx] : dx;
                 uint8_t r, g, b, a;
                 if (bpp == 4) {
                     r = row[4 * x]; g = row[4 * x + 1]; b = row[4 * x + 2];
@@ -267,7 +287,15 @@ static void vph_compose(VphState *s, uint32_t *dst, uint32_t W, uint32_t H,
                     b = ((v >> 4) & 15) * 17; a = (v & 15) * 17;
                 }
                 uint32_t *d = &dst[y * W + dx];
-                vph_opaque += a != 0;
+                if (!a) {
+                    *d |= 0xff000000u;
+                    continue;
+                }
+                vph_opaque++;
+                if (a == 255) {
+                    *d = 0xff000000u | r << 16 | g << 8 | b;
+                    continue;
+                }
                 uint8_t dr = *d >> 16, dg = *d >> 8, db = *d;
                 *d = 0xff000000u | ((r * a + dr * (255 - a)) / 255) << 16 |
                      ((g * a + dg * (255 - a)) / 255) << 8 |
