@@ -46,3 +46,4 @@ A7C_FULL=1 A7C_APPEND="loglevel=4" A7C_DRIVE_OPTS=cache=unsafe ./a7c/scripts/run
 - `A7C_VPH_DEBUG=1`：开启 VPH 显示调试输出。
 
 其他实用脚本（位于 [a7c/scripts/](../a7c/scripts/)）：`a7c_menu_run.py`、`a7c_rsp.py`（轻量级 Python RSP 调试客户端）、`panel_ctl.py`、`e62catch.py`、`wbi.py`、`bench/`。
+触控回放与离线缩放测试工具见仓库根目录 `tools/vm_touch.py`、`tools/vm_photo.py`，用法见 [TESTING_NEW_FEATURES.md](TESTING_NEW_FEATURES.md#touch)。

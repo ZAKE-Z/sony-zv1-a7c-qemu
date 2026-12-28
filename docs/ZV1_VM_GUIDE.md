@@ -32,6 +32,7 @@ ninja -C <qemu-src>/build-zve10 -j$(nproc) qemu-system-arm
 - `zv1_clock2.c` / `build-clock.sh`：机内时间助手与 UIPC 按键注入器。
 - `check_menu.py` / `frame_check.py` / `menu_pixels.py`：菜单像素与回归检查脚本。
 - `zv1_attach.py`：附着运行中的隔离 VM 实例。
-- `zv1_ui.py` / `zv1_keyd.py` / `zv1_web_refresher.py` / `zv1_view_loop.sh`：实时画面刷新与网页按键守护脚本（使用前请按本机路径修改环境变量或默认路径）。
+- `zv1_ui.py` / `zv1_keyd.py`（支持 `fn` 键 `0x7095`）/ `zv1_web_refresher.py` / `zv1_view_loop.sh`：实时画面刷新与按键守护脚本（使用前请按本机路径修改环境变量或默认路径）。
+- `tools/vm_touch.py` / `tools/vm_photo.py`：单指/双指触控轨迹回放（经客户机 `I-TpMain` 队列 `/usr/bin/sndcmd.elf`）与离线缩放平移测试工具，用法见 [TESTING_NEW_FEATURES.md](TESTING_NEW_FEATURES.md#touch)。
 
-启动前请通过环境变量（如 `ZV1_BOOTDIR`、`ZV1_DRIVE_OPTS`、`ZV1_DEBUG`、`ZV1_GDB`）指向你自行从机身/官方包准备的输入目录。
+启动前请通过环境变量（如 `ZV1_BOOTDIR`、`ZV1_BASE`、`ZV1_DRIVE_OPTS`、`ZV1_DEBUG`、`ZV1_GDB`、`QEMU_IMG`）指向你自行从机身/官方包准备的输入目录。

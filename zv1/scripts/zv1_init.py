@@ -84,6 +84,10 @@ if os.environ.get("ZV1_ACCEL"):
     qargs += ["-accel", os.environ["ZV1_ACCEL"]]
 if os.environ.get("ZV1_UNIMP") == "1":
     qargs += ["-d", "unimp,guest_errors", "-D", os.path.join(W, f"unimp-{N}.log")]
+if os.environ.get("ZV1_GDB") == "1":
+    dbg_path = f"./zv1-init-{N}-dbg.sock"
+    if os.path.exists(dbg_path): os.unlink(dbg_path)
+    qargs += ["-gdb", f"unix:{dbg_path},server=on,wait=off"]
 ef = open(err_log, "wb")
 p = subprocess.Popen(qargs, env=env, stdin=subprocess.DEVNULL, stdout=ef, stderr=ef)
 print("qemu pid", p.pid, flush=True)

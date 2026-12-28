@@ -22,6 +22,8 @@ KEYMAP = {
     "wheel_left": "/mnt/zclock c", "wheel_right": "/mnt/zclock e",
     # zoom lever (ADC c-0 keys 0x1f3 / 0x1f5) through the hex-capable helper
     "zoom_w": "/mnt/z2 x1f3", "zoom_t": "/mnt/z2 x1f5",
+    # FN button (KEY_TACT_FN = 0x7095 from libObj.so key table)
+    "fn": "/mnt/z2 x7095",
 }
 
 
